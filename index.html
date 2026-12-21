@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A4 나눠 인쇄</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2447c9">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--paper:#f3f4f7;--card:#fff;--ink:#14171f;--muted:#5b6170;--line:#d5d8e0;--accent:#2447c9;--on-accent:#fff;--ok:#12703f;--warn:#a23a12}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#10131a;--card:#1a1e28;--ink:#eef0f5;--muted:#a3a9b8;--line:#333949;--accent:#7f9bff;--on-accent:#0b1020;--ok:#6fd49c;--warn:#ffa27a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.6 "Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:0 auto;padding:24px 18px 56px;display:flex;flex-direction:column;gap:22px}
+h1,h2,p{margin:0}
+h1{font-size:28px;line-height:1.25}
+h2{font-size:19px}
+.lead{color:var(--muted)}
+button{font:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.big{display:flex;align-items:center;justify-content:center;width:100%;min-height:68px;padding:14px 20px;border-radius:14px;border:2px solid var(--accent);background:var(--accent);color:var(--on-accent);font-size:21px;font-weight:700;cursor:pointer;text-align:center}
+.big.ghost{background:transparent;color:var(--accent)}
+.big[disabled]{opacity:.45;cursor:not-allowed}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.status{min-height:28px;font-weight:600;font-size:18px}
+.status.ok{color:var(--ok)}
+.status.warn{color:var(--warn)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tag{font-size:14px;font-weight:700;color:var(--on-accent);background:var(--accent);border-radius:6px;padding:2px 9px}
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:14px}
+.sheet{display:flex;flex-direction:column;gap:6px;align-items:center;min-width:0}
+.a4{width:100%;aspect-ratio:210/297;background:#fff;border:1px solid #c9ccd4;border-radius:4px;padding:4.8%;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.a4 canvas{display:block;width:100%;height:auto}
+.a4 i{display:block;height:7%;margin-bottom:9%;border-radius:2px;background:#c5c9d3}
+.a4 i:nth-child(3n){width:62%}
+.a4 i:nth-child(4n){width:84%}
+.sheet span{font-size:15px;color:var(--muted)}
+.steps{margin:0;padding-left:1.3em;color:var(--muted)}
+.steps b{color:var(--ink)}
+#print{display:none}
+@page{size:A4;margin:10mm}
+@media print{
+  body{background:#fff}
+  main{display:none}
+  #print{display:block}
+  #print .pg{break-after:page;page-break-after:always}
+  #print .pg:last-child{break-after:auto;page-break-after:auto}
+  #print img{display:block;width:100%;height:auto}
+  #print .no{margin:0;padding-top:2mm;text-align:center;font-size:9pt;color:#888}
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>긴 캡처를 A4 여러 장으로 나눠 인쇄</h1>
+  <p class="lead">방금 찍은 캡처가 맨 앞에 나옵니다. 여러 장을 한꺼번에 골라도 모두 인쇄됩니다.</p>
+  <input class="sr" type="file" id="file" accept="image/*" multiple>
+  <button class="big" id="pickBtn" type="button">① 캡처 사진 고르기</button>
+
+  <p class="status" id="status" role="status" aria-live="polite">아직 고른 사진이 없습니다.</p>
+
+  <section class="panel" aria-labelledby="pv">
+    <div class="panel-head">
+      <h2 id="pv">이렇게 나뉩니다</h2>
+      <span class="tag" id="count">예시</span>
+    </div>
+    <div class="pages" id="pages">
+      <div class="sheet"><div class="a4"><i></i><i></i><i></i><i></i><i></i><i></i></div><span>1쪽</span></div>
+      <div class="sheet"><div class="a4"><i></i><i></i><i></i><i></i><i></i><i></i></div><span>2쪽</span></div>
+      <div class="sheet"><div class="a4"><i></i><i></i><i></i></div><span>3쪽</span></div>
+    </div>
+  </section>
+
+  <button class="big" id="printBtn" type="button" disabled>② 인쇄하기</button>
+  <ol class="steps">
+    <li>인쇄 화면에서 <b>프린터</b>를 고릅니다.</li>
+    <li>용지는 <b>A4</b>, 페이지는 <b>전체</b>인지 확인하고 인쇄를 누릅니다.</li>
+  </ol>
+</main>
+
+<div id="print" aria-hidden="true"></div>
+
+<script>
+(function(){
+  // A4 안쪽 영역(mm): 가로 190, 세로 277 중 쪽 번호 자리 6을 뺀 271
+  var CW=190, CH=271;
+  var $=function(id){return document.getElementById(id)};
+  var fileEl=$('file'), pickBtn=$('pickBtn'), printBtn=$('printBtn'), statusEl=$('status'), pagesEl=$('pages'), countEl=$('count'), printEl=$('print');
+  var pages=[], run=0, urls=[];
+
+  function say(text,kind){statusEl.textContent=text;statusEl.className='status'+(kind?' '+kind:'')}
+  function tick(){return new Promise(function(r){setTimeout(r,0)})}
+
+  pickBtn.addEventListener('click',function(){fileEl.click()});
+  fileEl.addEventListener('change',function(){
+    var fs=Array.prototype.slice.call(fileEl.files||[]);
+    if(fs.length) start(fs);
+    fileEl.value='';
+  });
+  printBtn.addEventListener('click',function(){window.print()});
+
+  // 설치형 웹앱: 공유 목록에서 넘어온 사진을 받아 바로 나눈다
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  }
+  async function takeShared(){
+    if(!/[?&]shared=1/.test(location.search)||!window.caches) return;
+    try{history.replaceState(null,'',location.pathname)}catch(e){}
+    try{
+      var cache=await caches.open('a4-share'), keys=await cache.keys(), files=[];
+      for(var i=0;i<keys.length;i++){
+        var res=await cache.match(keys[i]);
+        if(!res) continue;
+        var blob=await res.blob();
+        files.push(new File([blob],'shared-'+i,{type:blob.type||'image/png',lastModified:Number(res.headers.get('X-Modified'))||Date.now()}));
+        await cache.delete(keys[i]);
+      }
+      if(files.length) start(files);
+      else say('공유된 사진을 받지 못했습니다. 아래 버튼으로 사진을 골라 주세요.','warn');
+    }catch(e){
+      say('공유된 사진을 받지 못했습니다. 아래 버튼으로 사진을 골라 주세요.','warn');
+    }
+  }
+  takeShared();
+
+  function loadImage(src){
+    return new Promise(function(res,rej){
+      var im=new Image();
+      im.onload=function(){res(im)};
+      im.onerror=function(){rej(new Error('load'))};
+      im.src=src;
+    });
+  }
+
+  // 줄 사이 빈 곳을 찾아 자를 위치를 정한다
+  function computeCuts(im,W,H,pagePx){
+    if(H<=pagePx*1.02) return [0,H];
+    var s=Math.min(160,W)/W, ah=Math.round(H*s);
+    if(ah>12000){s=12000/H;ah=12000}
+    var aw=Math.max(8,Math.round(W*s));
+    var c=document.createElement('canvas');c.width=aw;c.height=ah;
+    var g=c.getContext('2d',{willReadFrequently:true});
+    g.fillStyle='#fff';g.fillRect(0,0,aw,ah);g.drawImage(im,0,0,aw,ah);
+    var d=null;try{d=g.getImageData(0,0,aw,ah).data}catch(e){}
+    var score=new Float32Array(ah);
+    if(d){
+      for(var y=0;y<ah;y++){
+        var o=y*aw*4, prev=d[o]*.3+d[o+1]*.59+d[o+2]*.11, sum=0;
+        for(var x=1;x<aw;x++){var p=o+x*4, l=d[p]*.3+d[p+1]*.59+d[p+2]*.11;sum+=Math.abs(l-prev);prev=l}
+        score[y]=sum/aw;
+      }
+    }
+    var pa=pagePx*s, out=[0], y0=0, guard=0;
+    while(guard++<2000){
+      var target=y0+pa;
+      if(target>=ah-1){out.push(H);break}
+      var hi=Math.floor(target), lo=Math.max(Math.ceil(y0+pa*0.6),Math.floor(target-pa*0.18));
+      var min=Infinity, yy;
+      for(yy=lo;yy<=hi;yy++) if(score[yy]<min) min=score[yy];
+      var cut=hi;
+      for(yy=hi;yy>=lo;yy--) if(score[yy]<=min+0.4){cut=yy;break}
+      var top=cut;
+      while(top>lo&&score[top-1]<=min+0.4) top--;
+      cut-=Math.min(Math.floor((cut-top)/2),Math.max(1,Math.round(pa*0.01)));
+      if(cut<=y0) cut=hi;
+      y0=cut;
+      var px=Math.min(H,Math.round(cut/s));
+      if(px<=out[out.length-1]) px=Math.min(H,out[out.length-1]+pagePx);
+      if(px>=H){out.push(H);break}
+      out.push(px);
+    }
+    if(out[out.length-1]!==H) out.push(H);
+    return out;
+  }
+
+  function slice(i,maxW){
+    var img=pages[i].img, W=img.naturalWidth, sy=pages[i].sy, sh=pages[i].sh, k=Math.min(1,maxW/W);
+    var c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(W*k));c.height=Math.max(1,Math.round(sh*k));
+    var g=c.getContext('2d');
+    g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+    g.drawImage(img,0,sy,W,sh,0,0,c.width,c.height);
+    return c;
+  }
+
+  function toBlob(c){return new Promise(function(r){c.toBlob(r,'image/jpeg',0.92)})}
+
+  function showPages(){
+    pagesEl.textContent='';
+    var n=pages.length;
+    for(var i=0;i<n;i++){
+      var sheet=document.createElement('div');sheet.className='sheet';
+      var a4=document.createElement('div');a4.className='a4';
+      a4.appendChild(slice(i,300));
+      var cap=document.createElement('span');cap.textContent=(i+1)+'쪽';
+      sheet.appendChild(a4);sheet.appendChild(cap);pagesEl.appendChild(sheet);
+    }
+    countEl.textContent='A4 '+n+'장';
+  }
+
+  async function buildPrint(my){
+    var n=pages.length, made=[], frag=document.createDocumentFragment();
+    for(var i=0;i<n;i++){
+      if(my!==run){made.forEach(function(u){URL.revokeObjectURL(u)});return false}
+      var blob=await toBlob(slice(i,1600));
+      if(!blob) throw new Error('blob');
+      var u=URL.createObjectURL(blob);made.push(u);
+      var im=await loadImage(u);
+      var pg=document.createElement('div');pg.className='pg';
+      var no=document.createElement('p');no.className='no';no.textContent=(i+1)+' / '+n;
+      pg.appendChild(im);pg.appendChild(no);frag.appendChild(pg);
+      say('인쇄할 페이지를 만드는 중입니다… '+(i+1)+' / '+n);
+      await tick();
+    }
+    if(my!==run){made.forEach(function(u){URL.revokeObjectURL(u)});return false}
+    urls.forEach(function(u){URL.revokeObjectURL(u)});
+    urls=made;
+    printEl.textContent='';printEl.appendChild(frag);
+    return true;
+  }
+
+  async function start(files){
+    var my=++run, srcs=[];
+    printBtn.disabled=true;
+    // 여러 장이면 찍은 순서대로 인쇄한다
+    files.sort(function(a,b){return (a.lastModified||0)-(b.lastModified||0)});
+    try{
+      var list=[];
+      for(var f=0;f<files.length;f++){
+        say('사진을 읽는 중입니다… '+(f+1)+' / '+files.length);
+        var src=URL.createObjectURL(files[f]);srcs.push(src);
+        var im=await loadImage(src);
+        if(my!==run) return;
+        var W=im.naturalWidth,H=im.naturalHeight;
+        if(!W||!H) throw new Error('size');
+        await tick();
+        var c=computeCuts(im,W,H,Math.round(W*CH/CW));
+        for(var k=0;k<c.length-1;k++) list.push({img:im,sy:c[k],sh:c[k+1]-c[k]});
+      }
+      pages=list;
+      showPages();
+      var ok=await buildPrint(my);
+      if(!ok||my!==run) return;
+      printBtn.disabled=false;
+      pickBtn.classList.add('ghost');pickBtn.textContent='① 다른 사진 고르기';
+      say('A4 '+pages.length+'장으로 나눴습니다. 아래 인쇄하기를 누르세요.','ok');
+    }catch(e){
+      if(my!==run) return;
+      say('열 수 없는 사진이 있습니다. 다시 골라 주세요.','warn');
+    }finally{
+      srcs.forEach(function(u){URL.revokeObjectURL(u)});
+    }
+  }
+})();
+</script>
+</body>
+</html>
